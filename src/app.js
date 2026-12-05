@@ -69,7 +69,7 @@ const state = {
   algoPlaying: false,
   algoTimer: null,
   nextVertexCounter: 1,
-  nextEdgeCounter: 25,
+  nextEdgeCounter: 27,
 };
 
 // DOM References

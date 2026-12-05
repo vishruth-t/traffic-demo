@@ -38,8 +38,9 @@ export const CITY_MAPS = {
       { id: 'n11', name: 'Kempegowda Intl. Airport', x: 635, y: 65, category: 'Transit Hub', isGreenHub: true },
       { id: 'n12', name: 'Yeshwanthpur', x: 285, y: 175, category: 'Transit Hub', isGreenHub: false },
       { id: 'n13', name: 'Rajajinagar', x: 225, y: 285, category: 'Eco Housing', isGreenHub: false },
-      { id: 'n14', name: 'Jayanagar', x: 415, y: 445, category: 'Green Space', isGreenHub: true },
-      { id: 'n15', name: 'Banashankari', x: 280, y: 535, category: 'Eco Housing', isGreenHub: true },
+      { id: 'n14', name: 'Jayanagar', x: 415, y: 435, category: 'Green Space', isGreenHub: true },
+      { id: 'n15', name: 'Banashankari', x: 245, y: 520, category: 'Eco Housing', isGreenHub: true },
+      { id: 'n16', name: 'Bangalore Hospital', x: 385, y: 585, category: 'Healthcare', isGreenHub: false },
     ],
     edges: [
       { id: 'e1', from: 'n1', to: 'n2', directed: false, name: 'Kasturba Rd', distanceKm: 4.5, speedLimitKmh: 40, congestion: 'medium', closed: false, ecoCorridor: true },
@@ -66,6 +67,8 @@ export const CITY_MAPS = {
       { id: 'e22', from: 'n12', to: 'n13', directed: false, name: 'Dr Rajkumar Rd', distanceKm: 4.2, speedLimitKmh: 40, congestion: 'low', closed: false, ecoCorridor: true },
       { id: 'e23', from: 'n13', to: 'n15', directed: false, name: 'West Chord Ring Rd', distanceKm: 10.5, speedLimitKmh: 50, congestion: 'low', closed: false, ecoCorridor: false },
       { id: 'e24', from: 'n14', to: 'n15', directed: false, name: 'South End Circle Rd', distanceKm: 3.8, speedLimitKmh: 40, congestion: 'low', closed: false, ecoCorridor: true },
+      { id: 'e25', from: 'n15', to: 'n16', directed: false, name: 'Banashankari Hospital Link', distanceKm: 2.4, speedLimitKmh: 40, congestion: 'low', closed: false, ecoCorridor: true },
+      { id: 'e26', from: 'n5', to: 'n16', directed: false, name: 'JP Nagar Ring Arterial', distanceKm: 5.2, speedLimitKmh: 45, congestion: 'medium', closed: false, ecoCorridor: false },
     ],
     scenarios: {
       balanced: {
@@ -94,17 +97,19 @@ export const CITY_MAPS = {
           e19: { congestion: 'low', closed: false },
         },
       },
-      airportExpress: {
-        id: 'airportExpress',
-        label: 'Airport Ambulance Dispatch',
-        origin: 'n14',
-        destination: 'n11',
+      hospitalDispatch: {
+        id: 'hospitalDispatch',
+        label: 'Hospital Ambulance Dispatch',
+        origin: 'n2',
+        destination: 'n16',
         mode: 'emergency',
-        description: 'Priority ambulance corridor to Kempegowda Intl. Airport around Inner Ring closure.',
+        description: 'Priority ambulance corridor from MG Road to Bangalore Hospital around Hosur Ramp accident.',
         edgeOverrides: {
-          e8: { closed: true, incidentType: 'Accident' },
-          e7: { congestion: 'medium', closed: false },
-          e20: { congestion: 'low', closed: false },
+          e11: { closed: true, incidentType: 'Accident' },
+          e6: { congestion: 'medium', closed: false },
+          e12: { congestion: 'low', closed: false },
+          e24: { congestion: 'low', closed: false },
+          e25: { congestion: 'low', closed: false },
         },
       },
       itplDiversion: {

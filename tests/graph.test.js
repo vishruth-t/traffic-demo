@@ -14,20 +14,52 @@ import {
   computeMidRouteFromPosition,
 } from '../src/algorithms.js';
 
-test('All three cities share identical canonical node IDs n1..n15 with 15 nodes and 22-25 edges', () => {
+test('All three cities preserve canonical node IDs n1..n15 and expected city sizes', () => {
   for (const cityId of ['bengaluru', 'mumbai', 'mysore']) {
     const graph = createPresetGraph(cityId, 'balanced');
     const summary = graph.getSummary();
 
-    assert.equal(summary.vertexCount, 15, `${cityId} should have 15 vertices`);
-    assert.ok(
-      summary.edgeCount >= 22 && summary.edgeCount <= 25,
-      `${cityId} edge count (${summary.edgeCount}) should be 22-25`
-    );
-    assert.ok(summary.directedCount >= 1, `${cityId} should include one-way street(s)`);
+    if (cityId === 'bengaluru') {
+      assert.equal(summary.vertexCount, 16, 'bengaluru should have 16 vertices including Bangalore Hospital');
+      assert.equal(summary.edgeCount, 26, 'bengaluru should have 26 edges');
+      const bh = graph.vertices.get('n16');
+      assert.ok(bh && bh.name === 'Bangalore Hospital');
+      const bsk = graph.vertices.get('n15');
+      assert.ok(Math.hypot(bh.x - bsk.x, bh.y - bsk.y) < 180, 'Bangalore Hospital should be near Banashankari');
+    } else {
+      assert.equal(summary.vertexCount, 15, `${cityId} should have 15 vertices`);
+      assert.ok(
+        summary.edgeCount >= 22 && summary.edgeCount <= 25,
+        `${cityId} edge count (${summary.edgeCount}) should be 22-25`
+      );
+      assert.deepEqual(Array.from(graph.vertices.keys()), CANONICAL_NODE_IDS);
+    }
 
-    assert.deepEqual(Array.from(graph.vertices.keys()), CANONICAL_NODE_IDS);
+    assert.ok(summary.directedCount >= 1, `${cityId} should include one-way street(s)`);
+    for (const id of CANONICAL_NODE_IDS) {
+      assert.ok(graph.vertices.has(id), `${cityId} missing canonical node ${id}`);
+    }
   }
+});
+
+test('Bengaluru hospital scenario routes from MG Road to Bangalore Hospital', () => {
+  const sc = CITY_MAPS.bengaluru.scenarios.hospitalDispatch;
+  assert.ok(sc, 'hospitalDispatch scenario should exist');
+  assert.equal(sc.origin, 'n2');
+  assert.equal(sc.destination, 'n16');
+  assert.equal(sc.mode, 'emergency');
+
+  const graph = createPresetGraph('bengaluru', 'hospitalDispatch');
+  assert.equal(graph.vertices.get(sc.origin).name, 'MG Road');
+  assert.equal(graph.vertices.get(sc.destination).name, 'Bangalore Hospital');
+
+  const route = findShortestPath(graph, sc.origin, sc.destination, {
+    algorithm: 'dijkstra',
+    mode: sc.mode,
+  });
+  assert.equal(route.found, true);
+  assert.equal(route.nodeIds[0], 'n2');
+  assert.equal(route.nodeIds[route.nodeIds.length - 1], 'n16');
 });
 
 test('All three city networks are 100% strongly reachable in balanced mode', () => {
