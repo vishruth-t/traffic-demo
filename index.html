@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UrbanFlow — Smart Traffic &amp; Graph Network Simulator</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Editorial Civic-Tech Header -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <circle cx="6" cy="18" r="3" fill="#7E9D83" />
+            <circle cx="18" cy="6" r="3" fill="#7E9D83" />
+            <circle cx="18" cy="18" r="2.5" fill="#C4838B" />
+            <path d="M8.4 15.8L15.6 8.2" stroke="#7E9D83" stroke-width="2" stroke-linecap="round" />
+            <path d="M9 18H15.5" stroke="#D6B180" stroke-width="2" stroke-linecap="round" />
+            <path d="M18 9V15.5" stroke="#83A488" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="2 2" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title-row">
+            <h1>UrbanFlow</h1>
+            <span class="sdg-badge" title="Aligned with UN Sustainable Development Goal 11: Sustainable Cities and Communities">
+              UN SDG 11 · Sustainable Cities
+            </span>
+          </div>
+          <p class="brand-subtitle">Smart Traffic &amp; Graph Network Simulator</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="graph-pills" id="graphSummaryPills" aria-label="Graph summary">
+          <span class="meta-pill" id="pillVertices">12 Vertices</span>
+          <span class="meta-pill" id="pillEdges">20 Edges</span>
+          <span class="meta-pill" id="pillDirected">5 One-Way</span>
+        </div>
+
+        <label class="scenario-picker">
+          <span class="sr-only">Scenario Preset</span>
+          <select id="scenarioSelect" aria-label="City Scenario Preset">
+            <option value="default">Scenario: Balanced Civic Flow</option>
+            <option value="rushHour">Scenario: Morning Rush Hour</option>
+            <option value="emergency">Scenario: Hospital Dispatch</option>
+            <option value="festival">Scenario: Car-Free Civic Plaza</option>
+          </select>
+        </label>
+
+        <button type="button" class="btn btn-soft" id="btnToggleTraffic" title="Play or pause live traffic flow simulation">
+          <span class="dot-live" id="liveDot"></span>
+          <span id="trafficToggleLabel">Live Flow: On</span>
+        </button>
+
+        <button type="button" class="btn btn-ghost" id="btnResetNetwork" title="Reset city graph to initial 12-vertex, 20-edge preset">
+          Reset City
+        </button>
+      </div>
+    </header>
+
+    <!-- Main 3-Column Interactive Workspace -->
+    <main class="workspace">
+      <!-- Left Panel: Routing & Algorithm Visualizer -->
+      <aside class="panel panel-left" aria-label="Route Planning and Algorithm Controls">
+        <section class="card">
+          <div class="card-header">
+            <h2>Route Planner</h2>
+            <span class="tag tag-sage" id="activeModeTag">Fastest</span>
+          </div>
+
+          <div class="route-selectors">
+            <div class="field">
+              <label for="originSelect">Origin Intersection</label>
+              <select id="originSelect"></select>
+            </div>
+
+            <button type="button" class="swap-btn" id="btnSwapEndpoints" title="Swap origin and destination" aria-label="Swap origin and destination">
+              ⇅
+            </button>
+
+            <div class="field">
+              <label for="destinationSelect">Destination Landmark</label>
+              <select id="destinationSelect"></select>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <span class="control-label">Optimization Objective</span>
+            <div class="segmented" id="modeSelector" role="group" aria-label="Routing Objective">
+              <button type="button" class="seg-btn active" data-mode="fastest">Fastest</button>
+              <button type="button" class="seg-btn" data-mode="shortest">Shortest</button>
+              <button type="button" class="seg-btn" data-mode="eco">Eco CO₂</button>
+              <button type="button" class="seg-btn seg-btn-pink" data-mode="emergency">Emergency</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <span class="control-label">Graph Search Algorithm</span>
+            <div class="segmented" id="algoSelector" role="group" aria-label="Graph Algorithm">
+              <button type="button" class="seg-btn active" data-algo="dijkstra">Dijkstra (Exact)</button>
+              <button type="button" class="seg-btn" data-algo="astar">A* Heuristic</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Primary vs Alternative Route Summary -->
+        <section class="card" id="routeComparisonCard">
+          <div class="card-header">
+            <h2>Route Analysis</h2>
+            <label class="inline-check">
+              <input type="checkbox" id="toggleAltRoute" checked />
+              <span>Show Alt</span>
+            </label>
+          </div>
+
+          <div id="routeSummaryBody" class="route-summary-body">
+            <!-- Populated dynamically -->
+          </div>
+        </section>
+
+        <!-- Algorithm Traversal Step-Through -->
+        <section class="card">
+          <div class="card-header">
+            <h2>Algorithm Stepper</h2>
+            <span class="tag" id="stepCounterTag">Ready</span>
+          </div>
+          <p class="helper-text" id="algoStepDesc">
+            Inspect how the graph search expands vertices and relaxes open edges.
+          </p>
+          <div class="stepper-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btnAlgoPlay">Play Trace</button>
+            <button type="button" class="btn btn-soft btn-sm" id="btnAlgoStep">Step</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnAlgoReset">Clear</button>
+          </div>
+          <div class="algo-stats-row" id="algoStatsRow">
+            <span>Visited: <strong id="statVisited">0</strong></span>
+            <span>Frontier: <strong id="statFrontier">0</strong></span>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Center Interactive SVG Graph Canvas -->
+      <section class="canvas-stage" aria-label="Interactive City Road Network Map">
+        <!-- Floating Map Mode Toolbar -->
+        <div class="floating-hud hud-top-left" role="toolbar" aria-label="Graph Editing Tools">
+          <button type="button" class="tool-btn active" data-tool="select" title="Select and inspect intersections or roads">
+            <span>Select / Inspect</span>
+          </button>
+          <button type="button" class="tool-btn" data-tool="add-vertex" title="Click on canvas to place a new intersection">
+            <span>+ Intersection</span>
+          </button>
+          <button type="button" class="tool-btn" data-tool="add-edge" title="Click two intersections to connect them with a road">
+            <span>+ Road</span>
+          </button>
+          <button type="button" class="tool-btn tool-btn-pink" data-tool="incident" title="Click any road to toggle closure / incident">
+            <span>✕ Incident</span>
+          </button>
+        </div>
+
+        <!-- Contextual Sub-toolbar for Add Road or Incident -->
+        <div class="floating-hud hud-tool-options hidden" id="toolOptionsBar">
+          <div id="addEdgeOptions" class="tool-opt-group hidden">
+            <label class="inline-check">
+              <input type="checkbox" id="newEdgeDirected" />
+              <span>One-Way Street</span>
+            </label>
+            <select id="newEdgeCongestion" aria-label="New road congestion">
+              <option value="low">Low Congestion</option>
+              <option value="medium">Medium Congestion</option>
+              <option value="high">High Congestion</option>
+            </select>
+            <span class="hint-chip" id="addEdgeHint">Click source intersection</span>
+          </div>
+          <div id="addVertexOptions" class="tool-opt-group hidden">
+            <span class="hint-chip">Click anywhere on map to add a new intersection</span>
+          </div>
+          <div id="incidentOptions" class="tool-opt-group hidden">
+            <label for="quickIncidentType">Incident:</label>
+            <select id="quickIncidentType">
+              <option value="Accident">Accident</option>
+              <option value="Construction">Construction</option>
+              <option value="Roadblock">Roadblock</option>
+            </select>
+            <span class="hint-chip">Click any road to close or reopen it</span>
+          </div>
+        </div>
+
+        <!-- Floating Top-Right Viewport Controls -->
+        <div class="floating-hud hud-top-right">
+          <button type="button" class="icon-btn" id="btnZoomIn" title="Zoom in">+</button>
+          <button type="button" class="icon-btn" id="btnZoomOut" title="Zoom out">−</button>
+          <button type="button" class="icon-btn" id="btnFitView" title="Fit city network to canvas">Fit</button>
+          <button type="button" class="icon-btn active" id="btnToggleWeights" title="Toggle road weight labels">Weights</button>
+        </div>
+
+        <!-- Main Interactive SVG Canvas -->
+        <div class="svg-viewport" id="svgViewport">
+          <svg id="cityMapSvg" viewBox="0 0 1040 660" preserveAspectRatio="xMidYMid meet" role="img" aria-label="UrbanFlow City Graph Map">
+            <defs>
+              <!-- Standard one-way arrowhead (muted slate) -->
+              <marker id="arrow-oneway" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#4E5B52" />
+              </marker>
+              <!-- Optimal path arrowhead (Muted Sage) -->
+              <marker id="arrow-optimal" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#5D7E63" />
+              </marker>
+              <!-- Alternative path arrowhead (Dusty Rose) -->
+              <marker id="arrow-alt" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#C4838B" />
+              </marker>
+              <!-- Soft shadow filter for nodes & badges -->
+              <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
+                <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#364039" flood-opacity="0.09" />
+              </filter>
+            </defs>
+
+            <g id="mapCameraGroup">
+              <g id="layerRoutesUnderlay"></g>
+              <g id="layerEdges"></g>
+              <g id="layerFlowMarkers"></g>
+              <g id="layerRouteOverlays"></g>
+              <g id="layerEdgeLabels"></g>
+              <g id="layerIncidentBadges"></g>
+              <g id="layerAlgoOverlay"></g>
+              <g id="layerVertices"></g>
+            </g>
+          </svg>
+        </div>
+
+        <!-- Floating Bottom-Left Legend -->
+        <div class="floating-hud hud-bottom-left legend-card" aria-label="Map Legend">
+          <div class="legend-item">
+            <span class="swatch-line swatch-low"></span>
+            <span>Low</span>
+          </div>
+          <div class="legend-item">
+            <span class="swatch-line swatch-med"></span>
+            <span>Medium</span>
+          </div>
+          <div class="legend-item">
+            <span class="swatch-line swatch-high"></span>
+            <span>High (Flow)</span>
+          </div>
+          <div class="legend-item">
+            <span class="swatch-line swatch-closed"></span>
+            <span>Closed (✕)</span>
+          </div>
+          <div class="legend-item">
+            <span class="swatch-line swatch-optimal"></span>
+            <span>Optimal</span>
+          </div>
+          <div class="legend-item">
+            <span class="swatch-line swatch-alt"></span>
+            <span>Alternative</span>
+          </div>
+          <div class="legend-item">
+            <span class="swatch-arrow">→</span>
+            <span>One-Way</span>
+          </div>
+        </div>
+
+        <!-- Floating Bottom-Right SDG 11 Live Telemetry -->
+        <div class="floating-hud hud-bottom-right telemetry-strip" id="telemetryStrip">
+          <div class="telemetry-item">
+            <span class="tele-label">SDG 11 Score</span>
+            <strong class="tele-val" id="teleSdgScore">--</strong>
+          </div>
+          <div class="telemetry-item">
+            <span class="tele-label">Reachability</span>
+            <strong class="tele-val" id="teleReachability">--</strong>
+          </div>
+          <div class="telemetry-item">
+            <span class="tele-label">Closed Roads</span>
+            <strong class="tele-val tele-pink" id="teleClosed">0</strong>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Panel: Dynamic Inspector / SDG 11 / Adjacency List -->
+      <aside class="panel panel-right" aria-label="Network Inspector and Analytics">
+        <div class="tab-bar" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="inspector" role="tab" aria-selected="true">Inspector</button>
+          <button type="button" class="tab-btn" data-tab="sdg" role="tab" aria-selected="false">SDG 11</button>
+          <button type="button" class="tab-btn" data-tab="adjacency" role="tab" aria-selected="false">Graph List</button>
+        </div>
+
+        <!-- Tab 1: Selection Inspector & Quick Actions -->
+        <div class="tab-pane active" id="tab-inspector" role="tabpanel">
+          <div id="inspectorContent">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <!-- Tab 2: SDG 11 Sustainability & Bottlenecks -->
+        <div class="tab-pane" id="tab-sdg" role="tabpanel">
+          <div id="sdgContent">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <!-- Tab 3: Live Adjacency List -->
+        <div class="tab-pane" id="tab-adjacency" role="tabpanel">
+          <div id="adjacencyContent">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Live Status Toast -->
+    <div class="toast hidden" id="statusToast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
