@@ -314,3 +314,98 @@ export function computeNetworkMetrics(graph) {
     summary,
   };
 }
+
+/**
+ * Recalculate an optimal path from an active vehicle's exact mid-edge position
+ * without resetting back to the original trip origin.
+ */
+export function computeMidRouteFromPosition(
+  graph,
+  vehiclePos,
+  destinationId,
+  { algorithm = 'dijkstra', mode = 'fastest' } = {}
+) {
+  const { fromId, toId, edgeId, progress = 0 } = vehiclePos || {};
+  const clampedProgress = Math.max(0, Math.min(1, progress));
+  const edge = edgeId ? graph.edges.get(edgeId) : null;
+
+  const candidates = [];
+
+  const evaluateBranch = (nextNodeId, segFraction, turnedAround) => {
+    if (!graph.vertices.has(nextNodeId)) return;
+
+    const edgeMetrics = edge ? graph.getEdgeMetrics(edge) : { travelTimeMin: 0 };
+    const edgeWeight = edge && !edge.closed ? graph.getEdgeWeight(edge, mode) : 0;
+    const partialWeight = edgeWeight * segFraction;
+    const partialDist = edge ? edge.distanceKm * segFraction : 0;
+    const partialTime = edgeMetrics.travelTimeMin * segFraction;
+
+    if (nextNodeId === destinationId) {
+      candidates.push({
+        found: true,
+        nextNodeId,
+        turnedAround,
+        remainingProgress: segFraction,
+        nodeIds: [nextNodeId],
+        edgeIds: edge ? [edge.id] : [],
+        totalWeight: partialWeight,
+        totalDistanceKm: partialDist,
+        totalTimeMin: partialTime,
+      });
+      return;
+    }
+
+    const tail = findShortestPath(graph, nextNodeId, destinationId, { algorithm, mode });
+    if (!tail.found) return;
+
+    candidates.push({
+      found: true,
+      nextNodeId,
+      turnedAround,
+      remainingProgress: segFraction,
+      nodeIds: tail.nodeIds,
+      edgeIds: edge ? [edge.id, ...tail.edgeIds] : tail.edgeIds,
+      totalWeight: partialWeight + tail.totalWeight,
+      totalDistanceKm: partialDist + tail.totalDistanceKm,
+      totalTimeMin: partialTime + tail.totalTimeMin,
+    });
+  };
+
+  if (edge && !edge.closed) {
+    const canContinueForward = !edge.directed || edge.from === fromId;
+    if (canContinueForward) {
+      evaluateBranch(toId, 1 - clampedProgress, false);
+    }
+    const canTurnAround = !edge.directed || edge.from === toId;
+    if (canTurnAround) {
+      evaluateBranch(fromId, clampedProgress, true);
+    }
+  } else {
+    // Current segment closed or removed mid-trip: reverse to fromId on two-way roads,
+    // or clear forward to toId if one-way.
+    const canTurnBack = !edge || !edge.directed;
+    if (canTurnBack && graph.vertices.has(fromId)) {
+      evaluateBranch(fromId, clampedProgress, true);
+    }
+    if (candidates.length === 0 && graph.vertices.has(toId)) {
+      evaluateBranch(toId, 1 - clampedProgress, false);
+    }
+  }
+
+  if (candidates.length === 0) {
+    return {
+      found: false,
+      nextNodeId: null,
+      turnedAround: false,
+      remainingProgress: 0,
+      nodeIds: [],
+      edgeIds: [],
+      totalWeight: Infinity,
+      totalDistanceKm: 0,
+      totalTimeMin: 0,
+    };
+  }
+
+  candidates.sort((a, b) => a.totalWeight - b.totalWeight);
+  return candidates[0];
+}

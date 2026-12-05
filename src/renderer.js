@@ -54,6 +54,7 @@ export class MapRenderer {
       incidentBadges: svgElement.querySelector('#layerIncidentBadges'),
       algoOverlay: svgElement.querySelector('#layerAlgoOverlay'),
       vertices: svgElement.querySelector('#layerVertices'),
+      activeVehicle: svgElement.querySelector('#layerActiveVehicle'),
     };
 
     // Camera state (pan & zoom)
@@ -255,6 +256,7 @@ export class MapRenderer {
       pendingEdgeSourceId,
       algoStepSnapshot,
       mode,
+      activeVehicle,
     } = state;
 
     for (const layer of Object.values(this.layers)) {
@@ -433,7 +435,9 @@ export class MapRenderer {
     }
 
     // 3. Optimal Route Overlay (Muted Sage Green + animated tracer)
-    if (primaryRoute?.found && primaryRoute.nodeIds.length >= 2) {
+    if (activeVehicle?.active && activeVehicle.remainingNodeIds?.length >= 1) {
+      this._renderActiveVehicleRoute(graph, activeVehicle);
+    } else if (primaryRoute?.found && primaryRoute.nodeIds.length >= 2) {
       this._renderRoutePolyline(graph, primaryRoute.nodeIds, 'optimal');
     }
 
@@ -542,6 +546,79 @@ export class MapRenderer {
       );
 
       this.layers.vertices.appendChild(g);
+    }
+
+    // 6. Active Dispatched Vehicle / Ambulance
+    this.renderActiveVehicle(activeVehicle, mode === 'emergency');
+  }
+
+  renderActiveVehicle(vehicle, isAmbulance) {
+    this.layers.activeVehicle.innerHTML = '';
+    if (!vehicle || !vehicle.active) return;
+
+    const g = svgEl('g', {
+      transform: `translate(${vehicle.x.toFixed(1)}, ${vehicle.y.toFixed(1)})`,
+      'pointer-events': 'none',
+    });
+    g.appendChild(
+      svgEl('circle', {
+        r: 14,
+        class: `active-vehicle-halo ${isAmbulance ? 'is-ambulance' : ''}`,
+      })
+    );
+    g.appendChild(
+      svgEl('circle', {
+        r: 9,
+        class: `active-vehicle-body ${isAmbulance ? 'is-ambulance' : ''}`,
+        filter: 'url(#softShadow)',
+      })
+    );
+    g.appendChild(
+      svgEl(
+        'text',
+        { class: 'active-vehicle-icon', y: 0.5 },
+        isAmbulance ? '✚' : '▸'
+      )
+    );
+    this.layers.activeVehicle.appendChild(g);
+  }
+
+  _renderActiveVehicleRoute(graph, vehicle) {
+    const startPt = { x: vehicle.x, y: vehicle.y };
+    const firstNode = graph.vertices.get(vehicle.remainingNodeIds[0]);
+    if (firstNode) {
+      const seg0 = trimmedSegment(startPt, firstNode, 0, VERTEX_RADIUS + 5);
+      this.layers.routeOverlays.appendChild(
+        svgEl('line', {
+          x1: startPt.x,
+          y1: startPt.y,
+          x2: firstNode.x,
+          y2: firstNode.y,
+          class: 'route-optimal-glow',
+        })
+      );
+      this.layers.routeOverlays.appendChild(
+        svgEl('line', {
+          x1: seg0.x1,
+          y1: seg0.y1,
+          x2: seg0.x2,
+          y2: seg0.y2,
+          class: 'route-optimal-line',
+          'marker-end': 'url(#arrow-optimal)',
+        })
+      );
+      this.layers.routeOverlays.appendChild(
+        svgEl('line', {
+          x1: seg0.x1,
+          y1: seg0.y1,
+          x2: seg0.x2,
+          y2: seg0.y2,
+          class: 'route-optimal-tracer',
+        })
+      );
+    }
+    if (vehicle.remainingNodeIds.length >= 2) {
+      this._renderRoutePolyline(graph, vehicle.remainingNodeIds, 'optimal');
     }
   }
 

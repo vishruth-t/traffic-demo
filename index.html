@@ -34,18 +34,23 @@
 
       <div class="topbar-controls">
         <div class="graph-pills" id="graphSummaryPills" aria-label="Graph summary">
-          <span class="meta-pill" id="pillVertices">12 Vertices</span>
-          <span class="meta-pill" id="pillEdges">20 Edges</span>
-          <span class="meta-pill" id="pillDirected">5 One-Way</span>
+          <span class="meta-pill" id="pillVertices">15 Vertices</span>
+          <span class="meta-pill" id="pillEdges">24 Edges</span>
+          <span class="meta-pill" id="pillDirected">2 One-Way</span>
         </div>
 
-        <label class="scenario-picker">
-          <span class="sr-only">Scenario Preset</span>
-          <select id="scenarioSelect" aria-label="City Scenario Preset">
-            <option value="default">Scenario: Balanced Civic Flow</option>
-            <option value="rushHour">Scenario: Morning Rush Hour</option>
-            <option value="emergency">Scenario: Hospital Dispatch</option>
-            <option value="festival">Scenario: Car-Free Civic Plaza</option>
+        <label class="topbar-select-group">
+          <span class="topbar-select-label">Demo Maps</span>
+          <select id="cityMapSelect" aria-label="Demo Maps">
+            <option value="bengaluru">Bengaluru (Default)</option>
+            <option value="mumbai">Mumbai</option>
+            <option value="mysore">Mysore</option>
+          </select>
+        </label>
+
+        <label class="topbar-select-group">
+          <span class="topbar-select-label">Demo Scenarios</span>
+          <select id="scenarioSelect" aria-label="Demo Scenarios">
           </select>
         </label>
 
@@ -54,7 +59,7 @@
           <span id="trafficToggleLabel">Live Flow: On</span>
         </button>
 
-        <button type="button" class="btn btn-ghost" id="btnResetNetwork" title="Reset city graph to initial 12-vertex, 20-edge preset">
+        <button type="button" class="btn btn-ghost" id="btnResetNetwork" title="Reset current city map to default scenario">
           Reset City
         </button>
       </div>
@@ -92,7 +97,7 @@
               <button type="button" class="seg-btn active" data-mode="fastest">Fastest</button>
               <button type="button" class="seg-btn" data-mode="shortest">Shortest</button>
               <button type="button" class="seg-btn" data-mode="eco">Eco CO₂</button>
-              <button type="button" class="seg-btn seg-btn-pink" data-mode="emergency">Emergency</button>
+              <button type="button" class="seg-btn seg-btn-pink" data-mode="emergency">Ambulance</button>
             </div>
           </div>
 
@@ -103,6 +108,16 @@
               <button type="button" class="seg-btn" data-algo="astar">A* Heuristic</button>
             </div>
           </div>
+
+          <div class="vehicle-dispatch-bar">
+            <button type="button" class="btn btn-primary btn-sm" id="btnDispatchVehicle">
+              Dispatch Vehicle
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm hidden" id="btnStopVehicle">
+              Stop
+            </button>
+          </div>
+          <p class="helper-text hidden" id="vehicleStatusText" style="margin:6px 0 0;"></p>
         </section>
 
         <!-- Primary vs Alternative Route Summary -->
@@ -226,6 +241,7 @@
               <g id="layerIncidentBadges"></g>
               <g id="layerAlgoOverlay"></g>
               <g id="layerVertices"></g>
+              <g id="layerActiveVehicle"></g>
             </g>
           </svg>
         </div>

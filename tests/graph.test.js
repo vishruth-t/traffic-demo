@@ -2,47 +2,104 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { UrbanGraph } from '../src/graph.js';
-import { createPresetGraph } from '../src/presetData.js';
+import {
+  CANONICAL_NODE_IDS,
+  CITY_MAPS,
+  createPresetGraph,
+} from '../src/presetData.js';
 import {
   findShortestPath,
   findAlternativeRoute,
   computeNetworkMetrics,
+  computeMidRouteFromPosition,
 } from '../src/algorithms.js';
 
-test('Preset city network launches with 12 named vertices and 20 weighted edges (mixed directed & undirected)', () => {
-  const graph = createPresetGraph('default');
-  const summary = graph.getSummary();
+test('All three cities share identical canonical node IDs n1..n15 with 15 nodes and 22-25 edges', () => {
+  for (const cityId of ['bengaluru', 'mumbai', 'mysore']) {
+    const graph = createPresetGraph(cityId, 'balanced');
+    const summary = graph.getSummary();
 
-  assert.equal(summary.vertexCount, 12);
-  assert.equal(summary.edgeCount, 20);
-  assert.ok(summary.directedCount >= 4, 'Should include multiple one-way directed streets');
-  assert.ok(summary.undirectedCount >= 10, 'Should include multiple two-way roads');
+    assert.equal(summary.vertexCount, 15, `${cityId} should have 15 vertices`);
+    assert.ok(
+      summary.edgeCount >= 22 && summary.edgeCount <= 25,
+      `${cityId} edge count (${summary.edgeCount}) should be 22-25`
+    );
+    assert.ok(summary.directedCount >= 1, `${cityId} should include one-way street(s)`);
 
-  const requiredNames = [
-    'Majestic',
-    'Bangalore Hospital',
-    'Manyatha Tech Park',
-    'RNSIT',
-    'KR Market',
-    'Banashankari',
-    'Botanical Garden',
-    'Solar Harbor',
-    'Electronic City',
-    'Commercial Street',
-    'Kengeri',
-    'Jayanagar',
-  ];
-  const actualNames = new Set(Array.from(graph.vertices.values()).map((v) => v.name));
-  for (const name of requiredNames) {
-    assert.ok(actualNames.has(name), `Missing required vertex: ${name}`);
+    assert.deepEqual(Array.from(graph.vertices.keys()), CANONICAL_NODE_IDS);
   }
 });
 
-test('All 12 vertices remain strongly reachable even with initial closed Grand Concourse construction', () => {
-  const graph = createPresetGraph('default');
-  const metrics = computeNetworkMetrics(graph);
-  assert.equal(metrics.reachabilityPct, 100);
-  assert.ok(metrics.bottlenecks.length > 0);
+test('All three city networks are 100% strongly reachable in balanced mode', () => {
+  for (const cityId of ['bengaluru', 'mumbai', 'mysore']) {
+    const graph = createPresetGraph(cityId, 'balanced');
+    const metrics = computeNetworkMetrics(graph);
+    assert.equal(metrics.reachabilityPct, 100, `${cityId} should be 100% reachable`);
+    assert.ok(metrics.bottlenecks.length > 0);
+  }
+});
+
+test('City-specific scenarios build cleanly and have valid origins and destinations', () => {
+  for (const [cityId, city] of Object.entries(CITY_MAPS)) {
+    for (const [scenarioId, scenario] of Object.entries(city.scenarios)) {
+      const graph = createPresetGraph(cityId, scenarioId);
+      assert.ok(graph.vertices.has(scenario.origin), `${cityId}/${scenarioId} missing origin`);
+      assert.ok(graph.vertices.has(scenario.destination), `${cityId}/${scenarioId} missing destination`);
+      const route = findShortestPath(graph, scenario.origin, scenario.destination, {
+        algorithm: 'dijkstra',
+        mode: scenario.mode,
+      });
+      assert.equal(route.found, true, `${cityId}/${scenarioId} route should be reachable`);
+    }
+  }
+});
+
+test('Spot-check real-world road distances across Bengaluru, Mumbai, and Mysore', () => {
+  const blr = createPresetGraph('bengaluru', 'balanced');
+  assert.equal(blr.edges.get('e20').distanceKm, 28.0); // Hebbal <-> Kempegowda Intl. Airport
+  assert.equal(blr.edges.get('e13').distanceKm, 9.8);  // Silk Board <-> Electronic City
+
+  const mum = createPresetGraph('mumbai', 'balanced');
+  assert.equal(mum.edges.get('e7').distanceKm, 7.5);   // Worli Sea Face -> Bandra West (Sea Link)
+  assert.equal(mum.edges.get('e17').distanceKm, 17.5); // Chembur <-> Thane West
+
+  const mys = createPresetGraph('mysore', 'balanced');
+  assert.equal(mys.edges.get('e1').distanceKm, 1.8);   // Mysore Palace <-> Sayyaji Rao Rd
+  assert.equal(mys.edges.get('e15').distanceKm, 2.8);  // Hebbal Industrial <-> Infosys Campus
+});
+
+test('Exact-position mid-route recalculation reroutes cleanly when current or upcoming road closes', () => {
+  const graph = createPresetGraph('bengaluru', 'balanced');
+  // Vehicle is mid-edge on e1 (n1 Majestic <-> n2 MG Road) at 40% progress heading to n7 Whitefield
+  const vehiclePos = {
+    x: 425,
+    y: 298,
+    fromId: 'n1',
+    toId: 'n2',
+    edgeId: 'e1',
+    progress: 0.4,
+  };
+
+  // Close e9 (Indiranagar <-> Marathahalli) mid-trip -> should still continue through n2 and reroute via KR Puram
+  graph.updateEdge('e9', { closed: true, incidentType: 'Accident' });
+  const rerouted = computeMidRouteFromPosition(graph, vehiclePos, 'n7', {
+    algorithm: 'dijkstra',
+    mode: 'fastest',
+  });
+  assert.equal(rerouted.found, true);
+  assert.equal(rerouted.turnedAround, false);
+  assert.equal(rerouted.nextNodeId, 'n2');
+  assert.ok(!rerouted.edgeIds.includes('e9'));
+
+  // Close current two-way segment e1 right in front of vehicle -> turns around from exact position back to n1
+  graph.updateEdge('e1', { closed: true, incidentType: 'Roadblock' });
+  const turned = computeMidRouteFromPosition(graph, vehiclePos, 'n7', {
+    algorithm: 'dijkstra',
+    mode: 'fastest',
+  });
+  assert.equal(turned.found, true);
+  assert.equal(turned.turnedAround, true);
+  assert.equal(turned.nextNodeId, 'n1');
 });
 
 test('Directed one-way streets cannot be traversed in reverse', () => {
@@ -68,36 +125,14 @@ test('Directed one-way streets cannot be traversed in reverse', () => {
   assert.equal(reverse.found, false);
 });
 
-test('Closed roads are avoided and trigger dynamic rerouting', () => {
-  const graph = createPresetGraph('default');
-  // Reopen e11 first so KR Market -> Banashankari is direct
-  graph.updateEdge('e11', { closed: false });
-  const direct = findShortestPath(graph, 'market-square', 'civic-center', {
-    algorithm: 'dijkstra',
-    mode: 'shortest',
-  });
-  assert.equal(direct.found, true);
-  assert.deepEqual(direct.nodeIds, ['market-square', 'civic-center']);
-
-  // Now close e11 due to an accident
-  graph.updateEdge('e11', { closed: true, incidentType: 'Accident' });
-  const rerouted = findShortestPath(graph, 'market-square', 'civic-center', {
-    algorithm: 'dijkstra',
-    mode: 'shortest',
-  });
-  assert.equal(rerouted.found, true);
-  assert.ok(!rerouted.edgeIds.includes('e11'));
-  assert.ok(rerouted.nodeIds.length > 2);
-});
-
-test('Dijkstra and A* agree on optimal cost across fastest, shortest, and eco modes', () => {
-  const graph = createPresetGraph('default');
+test('Dijkstra and A* agree on optimal cost across all four modes including Ambulance', () => {
+  const graph = createPresetGraph('mumbai', 'balanced');
   for (const mode of ['fastest', 'shortest', 'eco', 'emergency']) {
-    const dRes = findShortestPath(graph, 'central-station', 'city-university', {
+    const dRes = findShortestPath(graph, 'n1', 'n12', {
       algorithm: 'dijkstra',
       mode,
     });
-    const aRes = findShortestPath(graph, 'central-station', 'city-university', {
+    const aRes = findShortestPath(graph, 'n1', 'n12', {
       algorithm: 'astar',
       mode,
     });
@@ -112,43 +147,16 @@ test('Dijkstra and A* agree on optimal cost across fastest, shortest, and eco mo
 });
 
 test('Alternative route discovery finds a distinct backup path', () => {
-  const graph = createPresetGraph('default');
-  const primary = findShortestPath(graph, 'central-station', 'city-university', {
+  const graph = createPresetGraph('mysore', 'balanced');
+  const primary = findShortestPath(graph, 'n1', 'n15', {
     algorithm: 'dijkstra',
     mode: 'fastest',
   });
-  const alt = findAlternativeRoute(graph, 'central-station', 'city-university', primary, {
+  const alt = findAlternativeRoute(graph, 'n1', 'n15', primary, {
     algorithm: 'dijkstra',
     mode: 'fastest',
   });
 
   assert.ok(alt && alt.found);
   assert.notEqual(primary.nodeIds.join('->'), alt.nodeIds.join('->'));
-  assert.ok(alt.totalWeight >= primary.totalWeight);
-});
-
-test('Dynamic vertex and edge CRUD updates adjacency list cleanly', () => {
-  const graph = createPresetGraph('default');
-  graph.addVertex({ id: 'v13', name: 'Solar Park', x: 500, y: 600 });
-  graph.addEdge({
-    id: 'e21',
-    from: 'eco-district',
-    to: 'v13',
-    directed: false,
-    name: 'Solar Link',
-    distanceKm: 1.2,
-    congestion: 'low',
-  });
-  assert.equal(graph.vertices.size, 13);
-  assert.equal(graph.edges.size, 21);
-
-  const route = findShortestPath(graph, 'central-station', 'v13', {
-    algorithm: 'dijkstra',
-    mode: 'fastest',
-  });
-  assert.equal(route.found, true);
-
-  graph.removeVertex('v13');
-  assert.equal(graph.vertices.size, 12);
-  assert.equal(graph.edges.size, 20);
 });

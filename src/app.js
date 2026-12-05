@@ -1,9 +1,10 @@
 import { CONGESTION_CONFIG, INCIDENT_TYPES } from './graph.js';
-import { createPresetGraph, SCENARIOS } from './presetData.js';
+import { createPresetGraph, getCityMap } from './presetData.js';
 import {
   findShortestPath,
   findAlternativeRoute,
   computeNetworkMetrics,
+  computeMidRouteFromPosition,
 } from './algorithms.js';
 import { MapRenderer } from './renderer.js';
 
@@ -11,7 +12,7 @@ const MODE_LABELS = {
   fastest: 'Fastest',
   shortest: 'Shortest',
   eco: 'Eco CO₂',
-  emergency: 'Emergency',
+  emergency: 'Ambulance',
 };
 
 const VERTEX_CATEGORIES = [
@@ -25,14 +26,16 @@ const VERTEX_CATEGORIES = [
   'Eco Housing',
   'Waterfront',
   'Mobility Hub',
+  'Heritage',
   'Intersection',
 ];
 
 const state = {
-  graph: createPresetGraph('default'),
-  scenarioId: 'default',
-  originId: 'central-station',
-  destinationId: 'city-university',
+  cityId: 'bengaluru',
+  scenarioId: 'balanced',
+  graph: createPresetGraph('bengaluru', 'balanced'),
+  originId: 'n1',
+  destinationId: 'n7',
   algorithm: 'dijkstra',
   mode: 'fastest',
   showAltRoute: true,
@@ -49,12 +52,24 @@ const state = {
   altRoute: null,
   networkMetrics: null,
 
+  // Active Vehicle / Ambulance Simulation
+  activeVehicle: {
+    active: false,
+    x: 0,
+    y: 0,
+    fromId: null,
+    toId: null,
+    edgeId: null,
+    progress: 0,
+    remainingNodeIds: [],
+  },
+
   // Algorithm Stepper
   algoStepIndex: -1,
   algoPlaying: false,
   algoTimer: null,
   nextVertexCounter: 1,
-  nextEdgeCounter: 21,
+  nextEdgeCounter: 25,
 };
 
 // DOM References
@@ -63,6 +78,7 @@ const dom = {
   viewport: document.getElementById('svgViewport'),
   originSelect: document.getElementById('originSelect'),
   destinationSelect: document.getElementById('destinationSelect'),
+  cityMapSelect: document.getElementById('cityMapSelect'),
   scenarioSelect: document.getElementById('scenarioSelect'),
   btnSwapEndpoints: document.getElementById('btnSwapEndpoints'),
   modeSelector: document.getElementById('modeSelector'),
@@ -70,6 +86,9 @@ const dom = {
   activeModeTag: document.getElementById('activeModeTag'),
   toggleAltRoute: document.getElementById('toggleAltRoute'),
   routeSummaryBody: document.getElementById('routeSummaryBody'),
+  btnDispatchVehicle: document.getElementById('btnDispatchVehicle'),
+  btnStopVehicle: document.getElementById('btnStopVehicle'),
+  vehicleStatusText: document.getElementById('vehicleStatusText'),
 
   pillVertices: document.getElementById('pillVertices'),
   pillEdges: document.getElementById('pillEdges'),
@@ -265,7 +284,194 @@ function getRenderPayload() {
     pendingEdgeSourceId: state.pendingEdgeSourceId,
     algoStepSnapshot: snapshot,
     mode: state.mode,
+    activeVehicle: state.activeVehicle,
   };
+}
+
+function findEdgeBetween(fromId, toId) {
+  const entries = state.graph.getOutgoing(fromId, { includeClosed: true });
+  const match = entries.find((item) => item.targetId === toId);
+  return match ? match.edge : null;
+}
+
+function stopVehicleSimulation(silent = true) {
+  const wasActive = state.activeVehicle.active;
+  state.activeVehicle = {
+    active: false,
+    x: 0,
+    y: 0,
+    fromId: null,
+    toId: null,
+    edgeId: null,
+    progress: 0,
+    remainingNodeIds: [],
+  };
+  updateDispatchButtons();
+  if (wasActive && !silent) {
+    showToast('Vehicle simulation stopped');
+  }
+}
+
+function updateDispatchButtons() {
+  const isAmb = state.mode === 'emergency';
+  dom.btnDispatchVehicle.textContent = state.activeVehicle.active
+    ? isAmb
+      ? 'Ambulance En Route'
+      : 'Vehicle En Route'
+    : isAmb
+    ? 'Dispatch Ambulance'
+    : 'Dispatch Vehicle';
+  dom.btnDispatchVehicle.className = isAmb
+    ? 'btn btn-pink btn-sm'
+    : 'btn btn-primary btn-sm';
+  dom.btnStopVehicle.classList.toggle('hidden', !state.activeVehicle.active);
+
+  if (state.activeVehicle.active && state.activeVehicle.toId) {
+    const nextName = state.graph.vertices.get(state.activeVehicle.toId)?.name || state.activeVehicle.toId;
+    dom.vehicleStatusText.textContent = `Heading to ${nextName} — edit any road to test mid-route recalculation.`;
+    dom.vehicleStatusText.classList.remove('hidden');
+  } else {
+    dom.vehicleStatusText.classList.add('hidden');
+  }
+}
+
+function startVehicleSimulation() {
+  recomputeRoutesOnly();
+  const route = state.primaryRoute;
+  if (!route || !route.found || route.nodeIds.length < 2) {
+    showToast('Cannot dispatch: no open route to destination');
+    return;
+  }
+
+  const fromId = route.nodeIds[0];
+  const toId = route.nodeIds[1];
+  const fromV = state.graph.vertices.get(fromId);
+  const edge = findEdgeBetween(fromId, toId);
+  if (!fromV || !edge) return;
+
+  state.activeVehicle = {
+    active: true,
+    x: fromV.x,
+    y: fromV.y,
+    fromId,
+    toId,
+    edgeId: edge.id,
+    progress: 0,
+    remainingNodeIds: route.nodeIds.slice(1),
+  };
+  updateDispatchButtons();
+  renderer.render(getRenderPayload());
+  showToast(
+    state.mode === 'emergency'
+      ? 'Ambulance dispatched along priority corridor'
+      : 'Vehicle dispatched along optimal route'
+  );
+}
+
+function recalculateActiveVehicleRoute() {
+  const v = state.activeVehicle;
+  if (!v.active) return;
+
+  const prevSig = `${v.toId}|${v.remainingNodeIds.join('->')}`;
+  const mid = computeMidRouteFromPosition(state.graph, v, state.destinationId, {
+    algorithm: state.algorithm,
+    mode: state.mode,
+  });
+
+  if (!mid.found) {
+    showToast('No open path from current vehicle position — waiting for road access');
+    v.remainingNodeIds = [];
+    updateDispatchButtons();
+    return;
+  }
+
+  if (mid.turnedAround) {
+    const prevFrom = v.fromId;
+    v.fromId = v.toId;
+    v.toId = prevFrom;
+    v.progress = 1 - v.progress;
+  } else {
+    v.toId = mid.nextNodeId;
+  }
+  v.remainingNodeIds = mid.nodeIds;
+  updateDispatchButtons();
+
+  const nextSig = `${v.toId}|${v.remainingNodeIds.join('->')}`;
+  if (prevSig !== nextSig) {
+    const targetName = state.graph.vertices.get(v.toId)?.name || v.toId;
+    showToast(`Mid-route recalculation from exact position → next: ${targetName}`);
+  }
+}
+
+function tickVehicleSimulation(dtSec) {
+  const v = state.activeVehicle;
+  if (!v.active || !v.fromId || !v.toId) return;
+
+  const fromV = state.graph.vertices.get(v.fromId);
+  const toV = state.graph.vertices.get(v.toId);
+  const edge = v.edgeId ? state.graph.edges.get(v.edgeId) : null;
+
+  if (!fromV || !toV) {
+    stopVehicleSimulation();
+    return;
+  }
+
+  // If current segment was closed and we have no valid remaining path, pause smoothly in place
+  if (edge && edge.closed && v.remainingNodeIds.length === 0) {
+    return;
+  }
+
+  const pixelLen = Math.max(20, Math.hypot(toV.x - fromV.x, toV.y - fromV.y));
+  const congSpeedFactor =
+    !edge || edge.congestion === 'low' ? 1.0 : edge.congestion === 'medium' ? 0.65 : 0.35;
+  const ambulanceBoost = state.mode === 'emergency' ? 1.45 : 1.0;
+  const pxPerSec = 95 * congSpeedFactor * ambulanceBoost;
+
+  v.progress += (pxPerSec * dtSec) / pixelLen;
+
+  if (v.progress >= 1) {
+    v.x = toV.x;
+    v.y = toV.y;
+    const arrivedId = v.toId;
+
+    // Remove reached node from remainingNodeIds
+    if (v.remainingNodeIds[0] === arrivedId) {
+      v.remainingNodeIds = v.remainingNodeIds.slice(1);
+    }
+
+    if (arrivedId === state.destinationId || v.remainingNodeIds.length === 0) {
+      const destName = state.graph.vertices.get(state.destinationId)?.name || state.destinationId;
+      stopVehicleSimulation(true);
+      renderer.render(getRenderPayload());
+      showToast(`Arrived at ${destName}`);
+      return;
+    }
+
+    const nextId = v.remainingNodeIds[0];
+    const nextEdge = findEdgeBetween(arrivedId, nextId);
+    if (!nextEdge || nextEdge.closed) {
+      // Edge ahead closed right at junction: recalculate immediately
+      v.fromId = arrivedId;
+      v.toId = nextId;
+      v.edgeId = nextEdge ? nextEdge.id : null;
+      v.progress = 0;
+      recalculateActiveVehicleRoute();
+      renderer.render(getRenderPayload());
+      return;
+    }
+
+    v.fromId = arrivedId;
+    v.toId = nextId;
+    v.edgeId = nextEdge.id;
+    v.progress = 0;
+    updateDispatchButtons();
+    renderer.render(getRenderPayload());
+    return;
+  }
+
+  v.x = fromV.x + (toV.x - fromV.x) * v.progress;
+  v.y = fromV.y + (toV.y - fromV.y) * v.progress;
+  renderer.renderActiveVehicle(v, state.mode === 'emergency');
 }
 
 function recomputeRoutesOnly() {
@@ -299,6 +505,10 @@ function recomputeRoutesOnly() {
         }
       )
     : null;
+
+  if (state.activeVehicle.active) {
+    recalculateActiveVehicleRoute();
+  }
 }
 
 function renderAll({ recomputeMetrics = true } = {}) {
@@ -347,6 +557,7 @@ function updateTopSummary() {
 
   dom.activeModeTag.textContent = MODE_LABELS[state.mode] || 'Fastest';
   dom.activeModeTag.className = state.mode === 'emergency' ? 'tag tag-pink' : 'tag tag-sage';
+  updateDispatchButtons();
 }
 
 function renderRouteSummary() {
@@ -980,10 +1191,36 @@ function setActiveTab(tabName) {
   }
 }
 
+function syncScenarioSelector() {
+  const city = getCityMap(state.cityId);
+  const scenarios = Object.values(city.scenarios);
+  dom.scenarioSelect.innerHTML = scenarios
+    .map((sc) => `<option value="${escapeHtml(sc.id)}">${escapeHtml(sc.label)}</option>`)
+    .join('');
+  if (city.scenarios[state.scenarioId]) {
+    dom.scenarioSelect.value = state.scenarioId;
+  }
+}
+
+function loadCityMap(cityId) {
+  stopVehicleSimulation(true);
+  const city = getCityMap(cityId);
+  state.cityId = city.id;
+  dom.cityMapSelect.value = city.id;
+  const firstScenarioId = Object.keys(city.scenarios)[0] || 'balanced';
+  state.scenarioId = firstScenarioId;
+  syncScenarioSelector();
+  renderer.resetView();
+  loadScenario(firstScenarioId);
+}
+
 function loadScenario(scenarioId) {
-  const scenario = SCENARIOS[scenarioId] || SCENARIOS.default;
+  stopVehicleSimulation(true);
+  const city = getCityMap(state.cityId);
+  const scenario = city.scenarios[scenarioId] || Object.values(city.scenarios)[0];
   state.scenarioId = scenario.id;
-  state.graph = createPresetGraph(scenario.id);
+  dom.scenarioSelect.value = scenario.id;
+  state.graph = createPresetGraph(state.cityId, scenario.id);
   state.originId = scenario.origin;
   state.destinationId = scenario.destination;
   state.mode = scenario.mode;
@@ -997,21 +1234,38 @@ function loadScenario(scenarioId) {
   syncEndpointSelectors();
   resetAlgoStepper();
   renderAll();
-  showToast(`${scenario.label}: ${scenario.description}`);
+  showToast(`${city.label} · ${scenario.label}: ${scenario.description}`);
 }
 
 function bindUI() {
+  dom.cityMapSelect.addEventListener('change', (e) => {
+    loadCityMap(e.target.value);
+  });
+
   dom.scenarioSelect.addEventListener('change', (e) => {
     loadScenario(e.target.value);
   });
 
   dom.btnResetNetwork.addEventListener('click', () => {
-    dom.scenarioSelect.value = 'default';
-    loadScenario('default');
-    renderer.resetView();
+    loadCityMap(state.cityId);
+  });
+
+  dom.btnDispatchVehicle.addEventListener('click', () => {
+    if (state.activeVehicle.active) {
+      recalculateActiveVehicleRoute();
+      renderer.render(getRenderPayload());
+    } else {
+      startVehicleSimulation();
+    }
+  });
+
+  dom.btnStopVehicle.addEventListener('click', () => {
+    stopVehicleSimulation(false);
+    renderer.render(getRenderPayload());
   });
 
   dom.originSelect.addEventListener('change', (e) => {
+    stopVehicleSimulation(true);
     state.originId = e.target.value;
     resetAlgoStepper();
     renderAll({ recomputeMetrics: false });
@@ -1024,6 +1278,7 @@ function bindUI() {
   });
 
   dom.btnSwapEndpoints.addEventListener('click', () => {
+    stopVehicleSimulation(true);
     const prev = state.originId;
     state.originId = state.destinationId;
     state.destinationId = prev;
@@ -1126,10 +1381,12 @@ function animationFrame(now) {
   const dt = Math.min(0.05, (now - lastTs) / 1000);
   lastTs = now;
   renderer.tickAnimation(dt, state.liveTraffic);
+  tickVehicleSimulation(dt);
   requestAnimationFrame(animationFrame);
 }
 
 // Boot
+syncScenarioSelector();
 syncEndpointSelectors();
 bindUI();
 renderAll();
